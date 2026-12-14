@@ -35,6 +35,8 @@ class PhaseFinished:
     minutes: int         # length of the finished phase
     cycle_count: int     # completed work sessions so far
     auto_started: bool   # whether the next phase is already running
+    overrun: float = 0.0  # seconds between the real deadline and the moment it was noticed
+    credited: bool = True  # False when the phase was skipped, not finished
 
 
 class PomodoroTimer:
@@ -49,7 +51,7 @@ class PomodoroTimer:
         self.completed_work = 0
         self._deadline = 0.0
         self.apply_settings(work, short, long_break, interval)
-        self._remaining = self.duration(self.mode)
+        self._load_phase()
 
     @classmethod
     def from_settings(cls, **overrides) -> "PomodoroTimer":
@@ -63,8 +65,16 @@ class PomodoroTimer:
         self.break_minutes = max(1, int(short))
         self.long_break_minutes = max(1, int(long_break))
         self.long_break_every = max(1, int(interval))
-        if getattr(self, "state", IDLE) == IDLE and hasattr(self, "_remaining"):
-            self._remaining = self.duration(self.mode)
+        # A phase that already started keeps the length it started with, so
+        # the ring and the countdown can never disagree.  The new durations
+        # apply from the next phase (or immediately if nothing has started).
+        if hasattr(self, "_total") and self.state == IDLE:
+            self._load_phase()
+
+    def _load_phase(self) -> None:
+        """Load the current mode's full length as the phase to run."""
+        self._total = self.duration(self.mode)
+        self._remaining = float(self._total)
 
     def duration(self, mode: Optional[str] = None) -> int:
         """Length of a phase in seconds."""
@@ -98,8 +108,23 @@ class PomodoroTimer:
     @property
     def progress(self) -> float:
         """0.0 at the start of a phase, 1.0 when it is finished."""
-        total = self.duration()
+        total = self._total or self.duration()
         return min(1.0, max(0.0, 1.0 - self.remaining / total))
+
+    @property
+    def phase_seconds(self) -> int:
+        """Length of the phase that is loaded right now, in seconds."""
+        return self._total
+
+    @property
+    def elapsed(self) -> float:
+        """Seconds of the current phase already used."""
+        return max(0.0, self._total - self.remaining)
+
+    @property
+    def has_progress(self) -> bool:
+        """True when stopping now would throw away a phase that was started."""
+        return self.state in (RUNNING, PAUSED) and self.elapsed >= 1.0
 
     @property
     def cycle_position(self) -> int:
@@ -112,7 +137,7 @@ class PomodoroTimer:
         if self.state == RUNNING:
             return
         if self._remaining <= 0:
-            self._remaining = self.duration()
+            self._load_phase()
         self._deadline = self._clock() + self._remaining
         self.state = RUNNING
 
@@ -137,7 +162,7 @@ class PomodoroTimer:
     def reset(self) -> None:
         """Back to the start of the *current* phase."""
         self.state = IDLE
-        self._remaining = self.duration()
+        self._load_phase()
 
     def reset_all(self) -> None:
         """Back to a fresh work phase and a fresh cycle."""
@@ -164,7 +189,8 @@ class PomodoroTimer:
         return None
 
     def _advance(self, credit: bool) -> PhaseFinished:
-        finished, minutes = self.mode, self.duration() // 60
+        overrun = max(0.0, self._clock() - self._deadline) if self.state == RUNNING and credit else 0.0
+        finished, minutes = self.mode, max(1, round(self._total / 60))
         if finished == WORK and credit:
             self.completed_work += 1
         if finished == WORK:
@@ -172,9 +198,14 @@ class PomodoroTimer:
             self.mode = LONG_BREAK if take_long else SHORT_BREAK
         else:
             self.mode = WORK
-        self._remaining = self.duration()
         self.state = IDLE
+        self._load_phase()
         auto = bool(self.auto_start)
         if auto:
             self.start()
-        return PhaseFinished(finished, self.mode, minutes, self.completed_work, auto)
+            if overrun:
+                # The app was frozen or asleep past the deadline.  The next
+                # phase starts now rather than being charged for that gap.
+                self._deadline = self._clock() + self._remaining
+        return PhaseFinished(finished, self.mode, minutes, self.completed_work, auto,
+                             overrun=overrun, credited=credit)

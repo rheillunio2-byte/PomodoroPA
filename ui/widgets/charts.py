@@ -134,6 +134,7 @@ class DonutChart(ThemedCanvas):
         super().__init__(parent, bg_token=bg, height=int(height * self.dpi))
         self.rows: list[tuple[str, int]] = []
         self.centre_label = "tasks"
+        self.empty_text = "No tasks"
         self._p = 1.0
         self._tween = None
         self.bind("<Configure>", lambda e: self.redraw())
@@ -162,7 +163,7 @@ class DonutChart(ThemedCanvas):
         total = sum(v for _, v in self.rows)
         self.create_oval(*box, outline=theme.c("surface2"), width=thick)
         if not total:
-            self.create_text(cx, cy, text="No tasks", fill=theme.c("muted"), font=theme.font(11))
+            self.create_text(cx, cy, text=self.empty_text, fill=theme.c("muted"), font=theme.font(11))
             return
         gap = 3.0 if len(self.rows) > 1 else 0.0
         angle = 0.0

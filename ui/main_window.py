@@ -7,7 +7,7 @@ import customtkinter as ctk
 from PIL import ImageTk
 
 import config
-from services import db, task_service
+from services import backup_service, db, task_service
 from services.settings_service import get_settings, update_settings
 from ui import anim, theme
 from ui.engine.dock_engine import DockItem
@@ -45,12 +45,13 @@ class MainWindow(ctk.CTk):
 
     def __init__(self):
         db.init_db()
+        backup_service.auto_backup_if_due()          # rolling daily safety copy; never raises
         self.settings = get_settings()
         super().__init__()
         anim.init(self)
         theme.init_fonts(self)
         theme.apply(self.settings["theme"])
-        anim.set_enabled(bool(self.settings["animations"]))
+        anim.set_level(self.settings["motion"])
 
         self.title(config.APP_NAME)
         self.geometry("1360x860")
@@ -177,6 +178,16 @@ class MainWindow(ctk.CTk):
         timer = getattr(self, "pomodoro", None)
         self.dock.set_badge("Pomodoro", True if timer and timer.timer.running else None)
 
+    def reload_after_data_change(self) -> None:
+        """Refresh everything that caches data after a restore, import or reset."""
+        self.apply_settings()
+        self.pomodoro.refresh_tasks()
+        self.refresh_badges()
+        for name, page in self.pages.items():
+            if name != self.current:
+                continue
+            page.on_show()
+
     def palette_toggle(self) -> None:
         self.palette.toggle()
 
@@ -201,18 +212,22 @@ class MainWindow(ctk.CTk):
         self.settings = get_settings()
         theme.apply(self.settings["theme"])
         self.configure(fg_color=theme.pair("bg"))
-        animations = bool(self.settings["animations"])
-        anim.set_enabled(animations)
+        anim.set_level(self.settings["motion"])
+        animations = anim.enabled()
         self.dock.set_animate(animations)
         self.title_text.set_animate(animations)
+        if "Dashboard" in self.pages:
+            self.pages["Dashboard"].words.set_animate(anim.decorative())
         self.theme_button.configure(image=icon("sun" if theme.mode() == "dark" else "moon", 16, "text"))
         self.pomodoro.apply_settings()
         self._start_cursor()
 
     def _start_cursor(self) -> None:
-        want = bool(self.settings["cursor_fx"]) and bool(self.settings["animations"])
+        want = bool(self.settings["cursor_fx"]) and anim.decorative()
         self.cursor.set_enabled(want)
 
     def _close(self) -> None:
+        if not self.pomodoro.confirm_quit():           # a focus session is in progress
+            return
         self.cursor.disable()
         self.destroy()

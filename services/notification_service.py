@@ -21,11 +21,21 @@ def is_available() -> bool:
         return False
 
 
-def notify(title: str, message: str, force: bool = False) -> bool:
-    """Show a system notification if the user enabled them.  Never raises."""
+def notify(title: str, message: str, force: bool = False, kind: str | None = None) -> bool:
+    """Show a system notification if the user enabled them.  Never raises.
+
+    ``kind`` is ``"focus"`` or ``"break"``: besides the master switch, the
+    matching per-kind preference must be on.
+    """
     try:
-        if not force and not get_settings()["notifications"]:
-            return False
+        if not force:
+            settings = get_settings()
+            if not settings["notifications"]:
+                return False
+            if kind == "focus" and not settings["notify_focus"]:
+                return False
+            if kind == "break" and not settings["notify_break"]:
+                return False
         from plyer import notification
     except Exception:
         return False

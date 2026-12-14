@@ -20,6 +20,8 @@ from ui.engine.motion import ease_out_cubic
 FRAME_MS = 15
 
 _enabled = True
+_level = "Full"                      # Full / Reduced / Off  (the "Motion" setting)
+_REDUCED_SPEED = 0.5                 # reduced motion: transitions take half as long
 _active: list["Tween"] = []
 _running = False
 _host = None
@@ -32,6 +34,23 @@ def set_enabled(value: bool) -> None:
 
 def enabled() -> bool:
     return _enabled
+
+
+def set_level(level: str) -> None:
+    """Apply the Motion setting.  ``Off`` disables tweens entirely; ``Reduced``
+    keeps short transitions but drops decorative effects (see :func:`decorative`)."""
+    global _level
+    _level = level if level in ("Full", "Reduced", "Off") else "Full"
+    set_enabled(_level != "Off")
+
+
+def level() -> str:
+    return _level
+
+
+def decorative() -> bool:
+    """False when purely decorative motion (confetti, cursor trail, cycling words) should be skipped."""
+    return _enabled and _level == "Full"
 
 
 def init(root) -> None:
@@ -72,6 +91,8 @@ class Tween:
 
 def tween(widget, duration: float, update: Callable[[float], None], *,
           ease=ease_out_cubic, delay: float = 0.0, on_done: Optional[Callable[[], None]] = None) -> Tween:
+    if _level == "Reduced":
+        duration, delay = duration * _REDUCED_SPEED, delay * _REDUCED_SPEED
     handle = Tween(widget, duration, update, ease, delay, on_done)
     if not _enabled or duration <= 0:
         try:

@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 
 from services import db
+from services import analytics_service, task_service
 from services.settings_service import get_settings
 from services.streak_service import streaks
 
@@ -38,4 +39,15 @@ def get_dashboard_stats() -> dict:
         "daily_goal": get_settings()["daily_goal"],
         "streak": current,
         "best_streak": best,
+    }
+
+
+def get_dashboard_overview(today: date | None = None) -> dict:
+    """The newer dashboard sections, all derived from stored data."""
+    today = today or date.today()
+    return {
+        "goals": analytics_service.goal_progress(today),
+        "week": analytics_service.compare_periods(7, today),
+        "next_task": task_service.recommend_next(today),
+        "recent": analytics_service.recent_activity(6),
     }

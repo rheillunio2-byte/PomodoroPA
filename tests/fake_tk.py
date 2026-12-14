@@ -287,7 +287,10 @@ class CTkEntry(Strict, Entry):
 
 
 class CTkTextbox(Entry):
-    pass
+    """Like the real one, ``get`` needs an index range (a bare ``get()`` raises TypeError)."""
+    def get(self, start, end=None): return self._text
+    def insert(self, index, text): self._text += text
+    def delete(self, start, end=None): self._text = ""
 
 
 class CTkSegmentedButton(Strict, Misc):
@@ -346,6 +349,7 @@ def install() -> types.ModuleType:
     messagebox.showerror = messagebox.showinfo = lambda *a, **k: None
     filedialog = types.ModuleType("tkinter.filedialog")
     filedialog.asksaveasfilename = lambda **k: FILE["path"]
+    filedialog.askopenfilename = lambda **k: FILE.get("open_path", "")
     tk.font, tk.messagebox, tk.filedialog = font, messagebox, filedialog
 
     ctk = types.ModuleType("customtkinter")
