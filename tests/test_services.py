@@ -308,7 +308,7 @@ class CalendarHistoryExportTests(DatabaseTestCase):
             self.assertEqual(rows[1][0], 'Quote "me", please')
 
 
-class OptionalDependencyTests(unittest.TestCase):
+class OptionalDependencyTests(DatabaseTestCase):      # reads settings, so it needs a temporary database
 
     def test_notification_and_sound_never_raise_without_backends(self):
         from services import notification_service, sound_service

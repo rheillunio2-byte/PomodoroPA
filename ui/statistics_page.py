@@ -5,8 +5,10 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from services import chart_service
-from services.export_service import export_sessions_csv, export_tasks_csv
+from datetime import datetime
+
+from services import analytics_service, chart_service
+from services.export_service import export_sessions_csv, export_summary, export_tasks_csv
 from services.insight_service import get_insights
 from services.statistics_service import get_statistics
 from ui import theme
@@ -35,7 +37,8 @@ class StatisticsPage(BasePage):
             selected_hover_color=theme.pair("tomato_hi"), text_color=theme.pair("text"))
         self.range_picker.set(self.range)
         self.range_picker.pack(side="left")
-        Button(top, "Export tasks", self.export_tasks, kind="ghost", icon_name="download", width=130).pack(side="right")
+        Button(top, "Export summary", self.export_summary, kind="ghost", icon_name="download", width=150).pack(side="right")
+        Button(top, "Export tasks", self.export_tasks, kind="ghost", icon_name="download", width=130).pack(side="right", padx=(0, 8))
         Button(top, "Export sessions", self.export_sessions, kind="ghost", icon_name="download", width=150).pack(side="right", padx=8)
 
         tiles = ctk.CTkFrame(body, fg_color="transparent")
@@ -66,6 +69,26 @@ class StatisticsPage(BasePage):
         self.donut = DonutChart(donut_card, height=240)
         self.donut.pack(fill="both", expand=True, padx=12, pady=(4, 12))
 
+        self.compare_card = Card(body)
+        self.compare_card.pack(fill="x", pady=(0, 14))
+
+        row2 = ctk.CTkFrame(body, fg_color="transparent")
+        row2.pack(fill="x", pady=(0, 14))
+        row2.grid_columnconfigure(0, weight=3)
+        row2.grid_columnconfigure(1, weight=2)
+        trend_card = Card(row2)
+        trend_card.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        heading(trend_card, "Focus minutes per week (last 8 weeks)").pack(anchor="w", padx=18, pady=(14, 0))
+        self.trend = BarChart(trend_card, height=200)
+        self.trend.empty_text = "Weekly totals appear once you have a few sessions"
+        self.trend.pack(fill="both", expand=True, padx=12, pady=(4, 12))
+        cat_card = Card(row2)
+        cat_card.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        self.cat_title = heading(cat_card, "Focus time by category")
+        self.cat_title.pack(anchor="w", padx=18, pady=(14, 0))
+        self.focus_donut = DonutChart(cat_card, height=200)
+        self.focus_donut.pack(fill="both", expand=True, padx=12, pady=(4, 12))
+
         heat_card = Card(body)
         heat_card.pack(fill="x", pady=(0, 14))
         heading(heat_card, "Last 12 weeks").pack(anchor="w", padx=18, pady=(14, 0))
@@ -92,9 +115,38 @@ class StatisticsPage(BasePage):
         self.bars.empty_text = "No focus time in this range yet"
         self.bars.set_data(rows, "min")
         self.donut.set_data(chart_service.task_categories())
+        self._load_compare()
+        weeks = analytics_service.weekly_trend(8)
+        self.trend.set_data([(datetime.strptime(w["week_start"], "%Y-%m-%d").strftime("%b %d"), w["minutes"])
+                             for w in weeks], "min")
+        from services._ranges import start_date
+        self.focus_donut.empty_text = "No focus time in this range"
+        self.focus_donut.set_data(analytics_service.focus_by_category(start_date(self.range)), "minutes")
         start, data = chart_service.activity_heatmap(12)
         self.heat.set_data(start, data, 12)
         self._load_insights()
+
+    def _load_compare(self) -> None:
+        for w in self.compare_card.winfo_children():
+            w.destroy()
+        days = {"Today": 1, "Week": 7, "Month": 30}.get(self.range, 7)
+        info = analytics_service.compare_periods(days)
+        heading(self.compare_card, f"Last {days} day{'s' if days != 1 else ''} vs the {days} before").pack(
+            anchor="w", padx=18, pady=(14, 6))
+        grid = ctk.CTkFrame(self.compare_card, fg_color="transparent")
+        grid.pack(fill="x", padx=12, pady=(0, 14))
+        cur, prev, change = info["current"], info["previous"], info["minutes_change_pct"]
+        cells = [("Focus time", hours_text(cur["minutes"]), hours_text(prev["minutes"]),
+                  None if change is None else f"{change:+d}%"),
+                 ("Sessions", str(cur["sessions"]), str(prev["sessions"]), None),
+                 ("Tasks completed", str(cur["tasks"]), str(prev["tasks"]), None)]
+        for i, (name, now, before, delta) in enumerate(cells):
+            cell = ctk.CTkFrame(grid, fg_color=theme.pair("surface2"), corner_radius=12)
+            cell.grid(row=0, column=i, sticky="nsew", padx=4)
+            grid.grid_columnconfigure(i, weight=1, uniform="cmp")
+            label(cell, name, 11, tone="muted", anchor="w").pack(anchor="w", padx=14, pady=(10, 0))
+            label(cell, now + (f"   {delta}" if delta else ""), 16, "bold", anchor="w").pack(anchor="w", padx=14)
+            label(cell, f"before: {before}", 10, tone="faint", anchor="w").pack(anchor="w", padx=14, pady=(0, 10))
 
     def _load_insights(self) -> None:
         for w in self.insights.winfo_children():
@@ -115,11 +167,17 @@ class StatisticsPage(BasePage):
         if info["tips"]:
             tips = ctk.CTkFrame(self.insights, fg_color="transparent")
             tips.pack(fill="x", padx=18, pady=(10, 16))
-            for tip in info["tips"]:
+            for item in info["details"]:
                 row = ctk.CTkFrame(tips, fg_color="transparent")
-                row.pack(fill="x", pady=2)
-                ctk.CTkLabel(row, text="", image=icon("sparkle", 14, "sun")).pack(side="left", padx=(0, 8))
-                label(row, tip, 12, tone="muted", anchor="w", justify="left", wraplength=900).pack(side="left")
+                row.pack(fill="x", pady=3)
+                ctk.CTkLabel(row, text="", image=icon("sparkle", 14, "sun")).pack(side="left", padx=(0, 8), anchor="n")
+                text = ctk.CTkFrame(row, fg_color="transparent")
+                text.pack(side="left", fill="x")
+                label(text, item["tip"], 12, anchor="w", justify="left", wraplength=880).pack(anchor="w")
+                label(text, "Why: " + item["why"], 10, tone="faint", anchor="w", justify="left",
+                      wraplength=880).pack(anchor="w")
+            label(self.insights, info["method"], 10, tone="faint", anchor="w", justify="left",
+                  wraplength=920).pack(anchor="w", padx=18, pady=(0, 14))
 
     # ---------------------------------------------------------------- exporting
 
@@ -140,3 +198,15 @@ class StatisticsPage(BasePage):
 
     def export_tasks(self) -> None:
         self._export(export_tasks_csv, "focusflow_tasks.csv", "tasks")
+
+    def export_summary(self) -> None:
+        path = filedialog.asksaveasfilename(defaultextension=".md", filetypes=[("Markdown file", "*.md")],
+                                            initialfile=f"focusflow_summary_{self.range.lower()}.md")
+        if not path:
+            return
+        try:
+            export_summary(path, self.range)
+        except OSError as error:
+            self.app.toast(f"Couldn't save the file: {error.strerror or error}", "error")
+            return
+        self.app.toast("Summary exported", "success")

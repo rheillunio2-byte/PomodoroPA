@@ -5,12 +5,15 @@ from datetime import date, timedelta
 
 import customtkinter as ctk
 
+from tkinter import filedialog
+
+from services.export_service import export_sessions_csv
 from services.history_service import get_history
 from ui import theme
 from ui.dashboard_page import hours_text
 from ui.pages_base import BasePage
 from ui.tasks_page import entry
-from ui.widgets.components import Card, Pill, empty_state, icon, label, stat_tile
+from ui.widgets.components import Button, Card, Pill, empty_state, icon, label, stat_tile
 
 KIND = {"Work": ("timer", "tomato", "Focus"), "Short Break": ("coffee", "leaf", "Short break"),
         "Long Break": ("moon", "sky", "Long break")}
@@ -45,6 +48,21 @@ class HistoryPage(BasePage):
         self.range = self._segment(bar, ["All Time", "Today", "This Week", "This Month"])
         self.kind = self._segment(bar, ["All", "Work", "Breaks"])
 
+        dates = ctk.CTkFrame(self, fg_color="transparent")
+        dates.pack(fill="x", pady=(0, 10))
+        label(dates, "Date range", 11, tone="muted").pack(side="left", padx=(2, 8))
+        self.date_from = entry(dates, "From YYYY-MM-DD", 150)
+        self.date_from.pack(side="left", padx=4)
+        self.date_to = entry(dates, "To YYYY-MM-DD", 150)
+        self.date_to.pack(side="left", padx=4)
+        for widget in (self.date_from, self.date_to):
+            widget.bind("<KeyRelease>", lambda e: self._debounce())
+        Button(dates, "Clear", self.clear_dates, kind="ghost", width=70, height=32).pack(side="left", padx=4)
+        self.date_error = label(dates, "", 11, tone="danger")
+        self.date_error.pack(side="left", padx=8)
+        Button(dates, "Export this view", self.export_view, kind="ghost", icon_name="download", width=160,
+               height=32).pack(side="right")
+
         tiles = ctk.CTkFrame(self, fg_color="transparent")
         tiles.pack(fill="x", pady=(0, 10))
         self.counters = []
@@ -77,10 +95,39 @@ class HistoryPage(BasePage):
             self.after_cancel(self._job)
         self._job = self.after(160, self.load_history)
 
+    def clear_dates(self) -> None:
+        self.date_from.delete(0, "end")
+        self.date_to.delete(0, "end")
+        self.load_history()
+
+    def _filters(self) -> dict:
+        return {"date_from": self.date_from.get().strip(), "date_to": self.date_to.get().strip()}
+
+    def export_view(self) -> None:
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV file", "*.csv")],
+                                            initialfile="focusflow_history.csv")
+        if not path:
+            return
+        try:
+            count = export_sessions_csv(path, self.range.get(), **self._filters())
+        except ValueError as error:
+            self.date_error.configure(text=str(error))
+            return
+        except OSError as error:
+            self.app.toast(f"Couldn't save the file: {error.strerror or error}", "error")
+            return
+        self.app.toast(f"Exported {count} sessions", "success")
+
     def load_history(self) -> None:
         for w in self.list.winfo_children():
             w.destroy()
-        rows = get_history(self.range.get(), self.search.get(), self.kind.get())
+        try:
+            rows = get_history(self.range.get(), self.search.get(), self.kind.get(), **self._filters())
+        except ValueError as error:                 # half-typed or inverted dates: say so, keep the page alive
+            self.date_error.configure(text=str(error))
+            rows = []
+        else:
+            self.date_error.configure(text="")
         work = [r for r in rows if r[2] == "Work"]
         minutes = sum(r[1] or 0 for r in work)
         self.counters[0].set(len(work))

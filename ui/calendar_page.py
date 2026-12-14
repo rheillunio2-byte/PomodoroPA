@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 import customtkinter as ctk
 
-from services import calendar_service
+from services import calendar_service, task_service
 from ui import theme
 from ui.pages_base import BasePage
 from ui.widgets.components import Button, Card, Pill, empty_state, heading, icon, label
@@ -65,13 +65,12 @@ class CalendarPage(BasePage):
         self._refresh()
 
     def step(self, direction: int) -> None:
-        month = self.grid_widget.month + direction
-        year = self.grid_widget.year
-        if month == 0:
-            month, year = 12, year - 1
-        elif month == 13:
-            month, year = 1, year + 1
-        self.grid_widget.set_month(year, month, direction)
+        # Month arithmetic that works for any step size (the old code only
+        # handled landing exactly on month 0 or 13).
+        index = self.grid_widget.year * 12 + (self.grid_widget.month - 1) + direction
+        year, month = divmod(index, 12)
+        month += 1
+        self.grid_widget.set_month(year, month, (direction > 0) - (direction < 0))
         self._refresh(day_panel=False)
 
     def _selected(self, day: date) -> None:
@@ -96,13 +95,27 @@ class CalendarPage(BasePage):
         if not tasks:
             empty_state(self.day_list, "calendar", "Nothing due", "A clear day. Add something if you like.").pack()
             return
-        for _, title, category, priority, completed in tasks:
+        done_count = sum(1 for t in tasks if t[4])
+        self.day_title.configure(text=f"{day.strftime('%A, %B %d')}  ·  {done_count}/{len(tasks)} done")
+        late = day < date.today()
+        for task_id, title, category, priority, completed in tasks:
             row = ctk.CTkFrame(self.day_list, fg_color=theme.pair("surface2"), corner_radius=10)
             row.pack(fill="x", pady=3, padx=4)
-            ctk.CTkLabel(row, text="", image=icon("check" if completed else "timer", 16, "leaf" if completed else "muted")
-                         ).pack(side="left", padx=(12, 8), pady=10)
+            ctk.CTkButton(row, text="", width=26, height=26, corner_radius=13, hover=False,
+                          image=icon("check", 14, "on_tomato") if completed else None,
+                          fg_color=theme.pair("leaf") if completed else "transparent", border_width=2,
+                          border_color=theme.pair("leaf" if completed else "border"),
+                          command=lambda i=task_id, c=bool(completed): self._toggle(i, c)
+                          ).pack(side="left", padx=(12, 8), pady=10)
             label(row, title, 12, "bold", tone="muted" if completed else "text", anchor="w").pack(side="left")
+            if late and not completed:
+                label(row, "Overdue", 11, "bold", tone="danger").pack(side="right", padx=(0, 10))
             Pill(row, priority, PRIORITY_TOKEN.get(priority, "muted")).pack(side="right", padx=10)
+
+    def _toggle(self, task_id: int, completed: bool) -> None:
+        (task_service.reopen_task if completed else task_service.complete_task)(task_id)
+        self._refresh()
+        self.app.refresh_badges()
 
     def _load_soon(self) -> None:
         for w in self.soon_card.winfo_children():

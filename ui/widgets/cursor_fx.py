@@ -46,6 +46,7 @@ class CursorFX:
         self._last_pos = (-1, -1)
         self._visible = False
         self._kind = "normal"
+        self._covered = False
         self._binds: list[tuple[str, str]] = []
 
     # --------------------------------------------------------------- lifecycle
@@ -167,15 +168,17 @@ class CursorFX:
         if inside and self._frame % 3 == 0:
             try:
                 widget = self.root.winfo_containing(px, py)
-                if widget is None:
-                    inside = False
-                else:
+                # Remember the answer between polls.  Forgetting it made the
+                # ring flash on for two frames out of every three while another
+                # window covered the pointer.
+                self._covered = widget is None
+                if widget is not None:
                     cursor = str(widget.cget("cursor"))
                     kind = "hand" if cursor in HAND else "text" if cursor in TEXT else "normal"
                     self._kind = kind
             except Exception:
                 pass
-        return x, y, inside, self._kind
+        return x, y, inside and not self._covered, self._kind
 
     def _step(self, dt: float) -> bool:
         if not self.active or self.canvas is None:

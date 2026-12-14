@@ -12,14 +12,22 @@ _NUMERIC = {
     "long_break": (15, 1, 120),
     "long_break_every": (4, 1, 30),
     "daily_goal": (4, 1, 24),
+    "weekly_goal": (20, 1, 168),
 }
-_FLAGS = ("notifications", "sounds", "auto_start", "animations", "cursor_fx")
+_FLAGS = ("notifications", "sounds", "auto_start", "animations", "cursor_fx",
+          "motivation", "notify_focus", "notify_break", "auto_backup")
 THEMES = ("Dark", "Light", "System")
+SOUND_CHOICES = ("Chime", "Bell", "Soft")
+MOTION_LEVELS = ("Full", "Reduced", "Off")
+_DEFAULT_FLAGS_OFF = ("motivation",)           # everything else defaults to on
 
 DEFAULTS: dict[str, Any] = {
     **{key: spec[0] for key, spec in _NUMERIC.items()},
-    **{key: 1 for key in _FLAGS},
+    **{key: (0 if key in _DEFAULT_FLAGS_OFF else 1) for key in _FLAGS},
     "theme": "Dark",
+    "sound_choice": "Chime",
+    "motion": "Full",
+    "active_preset": "",
 }
 
 
@@ -46,6 +54,16 @@ def _clean(key: str, value: Any) -> Any:
         if value not in THEMES:
             raise ValueError(f"Theme must be one of: {', '.join(THEMES)}.")
         return value
+    if key == "sound_choice":
+        if value not in SOUND_CHOICES:
+            raise ValueError(f"Sound must be one of: {', '.join(SOUND_CHOICES)}.")
+        return value
+    if key == "motion":
+        if value not in MOTION_LEVELS:
+            raise ValueError(f"Motion must be one of: {', '.join(MOTION_LEVELS)}.")
+        return value
+    if key == "active_preset":
+        return str(value or "")[:40]
     raise KeyError(f"Unknown setting: {key}")
 
 
@@ -62,6 +80,16 @@ def get_settings() -> dict[str, Any]:
 def update_settings(**changes: Any) -> dict[str, Any]:
     """Validate and persist one or more preferences, returning the new state."""
     cleaned = {key: _clean(key, value) for key, value in changes.items()}
+    # "motion" is the finer control; the older "animations" switch stays in
+    # step with it so every existing check of ``settings["animations"]`` works.
+    if "motion" in cleaned and "animations" not in cleaned:
+        cleaned["animations"] = 0 if cleaned["motion"] == "Off" else 1
+    elif "animations" in cleaned and "motion" not in cleaned:
+        current = get_settings()["motion"]
+        if not cleaned["animations"]:
+            cleaned["motion"] = "Off"
+        elif current == "Off":
+            cleaned["motion"] = "Full"
     if cleaned:
         db.init_db()
         assignments = ", ".join(f"{key}=?" for key in cleaned)

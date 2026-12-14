@@ -11,15 +11,15 @@ from ui.pages_base import BasePage
 from ui.widgets.components import Button, Card, Pill, heading, icon, label
 
 WHATS_NEW = [
-    "Magnifying dock navigation and animated page titles",
-    "A timer ring with a live window-title countdown, confetti and keyboard shortcuts",
-    "Native animated charts and an activity heatmap, light and dark themes",
-    "Ctrl+K command palette, quick due dates, reopen finished tasks",
-    "Cursor trail, ring and click ripples (Windows)",
-    "A rewritten timer engine, one shared database layer and a test suite",
+    "Backup, validated restore and JSON export / import, with a safety copy before anything is replaced",
+    "Timer presets, goal-based messages, and a prompt before a running focus session is discarded",
+    "Task notes, checklists, repeating tasks, sorting, an Overdue filter and a suggested next task",
+    "Weekly comparison, focus time by category and insights that show the numbers behind them",
+    "History date ranges, richer CSV exports and a Markdown summary export",
+    "Choose a sound, notification kinds and a motion level (Full, Reduced, Off)",
 ]
 FEATURES = [("timer", "Pomodoro timer", "Focus, short break and long break cycles"),
-            ("tasks", "Task manager", "Categories, priorities and due dates"),
+            ("tasks", "Task manager", "Notes, checklists, repeats and due dates"),
             ("stats", "Statistics", "Charts, heatmap and plain-language insights"),
             ("calendar", "Calendar", "Plan by due date"),
             ("history", "History", "Every session, grouped by day"),

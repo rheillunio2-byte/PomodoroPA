@@ -7,7 +7,7 @@ import customtkinter as ctk
 
 from services import chart_service, task_service
 from services.achievement_service import get_achievements
-from services.dashboard_service import get_dashboard_stats
+from services.dashboard_service import get_dashboard_overview, get_dashboard_stats
 from ui import theme
 from ui.pages_base import BasePage
 from ui.widgets.charts import BarChart
@@ -88,6 +88,16 @@ class DashboardPage(BasePage):
         self.goal_note = label(goal_card, "", 11, tone="muted", wraplength=180)
         self.goal_note.pack(pady=(0, 14))
 
+        # -- this week + recent activity -------------------------------------------
+        row = ctk.CTkFrame(self.body, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 14))
+        row.grid_columnconfigure(0, weight=1, uniform="ov")
+        row.grid_columnconfigure(1, weight=1, uniform="ov")
+        self.week_card = Card(row)
+        self.week_card.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        self.recent_card = Card(row)
+        self.recent_card.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+
         # -- up next + achievements ----------------------------------------------
         self.next_card = Card(self.body)
         self.next_card.pack(fill="x", pady=(0, 14))
@@ -114,10 +124,58 @@ class DashboardPage(BasePage):
         self.goal_note.configure(
             text="Goal reached. Everything from here is a bonus." if done >= goal else
             f"{goal - done} more to hit today's goal." if done else "Your first session sets the pace.")
-        self._load_next()
+        overview = get_dashboard_overview()
+        self._load_week(overview)
+        self._load_recent(overview)
+        self._load_next(overview["next_task"])
         self._load_badges()
 
-    def _load_next(self) -> None:
+    def _load_week(self, overview: dict) -> None:
+        for w in self.week_card.winfo_children():
+            w.destroy()
+        heading(self.week_card, "This week").pack(anchor="w", padx=18, pady=(14, 6))
+        done, goal = overview["goals"]["weekly"]
+        top = ctk.CTkFrame(self.week_card, fg_color="transparent")
+        top.pack(fill="x", padx=18)
+        label(top, "Weekly goal", 12, tone="muted").pack(side="left")
+        label(top, f"{done} / {goal} sessions", 12, "bold").pack(side="right")
+        bar = ctk.CTkProgressBar(self.week_card, height=8, corner_radius=4, fg_color=theme.pair("surface3"),
+                                 progress_color=theme.pair("leaf" if done >= goal else "tomato"))
+        bar.set(min(1.0, done / max(1, goal)))
+        bar.pack(fill="x", padx=18, pady=(4, 10))
+        week = overview["week"]
+        cur, prev = week["current"], week["previous"]
+        change = week["minutes_change_pct"]
+        trend = ("no earlier week to compare with" if change is None else
+                 "same as the week before" if change == 0 else f"{change:+d}% vs the 7 days before")
+        for name, value in (("Focus time (last 7 days)", f"{hours_text(cur['minutes'])}  ·  {trend}"),
+                            ("Sessions", f"{cur['sessions']}  (before: {prev['sessions']})"),
+                            ("Tasks completed", f"{cur['tasks']}  (before: {prev['tasks']})")):
+            line = ctk.CTkFrame(self.week_card, fg_color="transparent")
+            line.pack(fill="x", padx=18, pady=2)
+            label(line, name, 11, tone="muted", anchor="w").pack(side="left")
+            label(line, value, 11, anchor="e").pack(side="right")
+        ctk.CTkFrame(self.week_card, height=12, fg_color="transparent").pack()
+
+    def _load_recent(self, overview: dict) -> None:
+        for w in self.recent_card.winfo_children():
+            w.destroy()
+        heading(self.recent_card, "Recent activity").pack(anchor="w", padx=18, pady=(14, 6))
+        events = overview["recent"]
+        if not events:
+            label(self.recent_card, "Finished sessions and completed tasks appear here.", 12, tone="muted",
+                  anchor="w", wraplength=360, justify="left").pack(anchor="w", padx=18, pady=6)
+        icons = {"session": ("timer", "tomato"), "break": ("coffee", "leaf"), "task": ("check", "sky")}
+        for event in events:
+            name, token = icons[event["kind"]]
+            line = ctk.CTkFrame(self.recent_card, fg_color="transparent")
+            line.pack(fill="x", padx=18, pady=2)
+            ctk.CTkLabel(line, text="", image=icon(name, 14, token)).pack(side="left", padx=(0, 8))
+            label(line, event["text"], 11, anchor="w").pack(side="left")
+            label(line, event["when"][5:16], 10, tone="faint").pack(side="right")
+        ctk.CTkFrame(self.recent_card, height=12, fg_color="transparent").pack()
+
+    def _load_next(self, recommended: dict | None = None) -> None:
         for w in self.next_card.winfo_children():
             w.destroy()
         heading(self.next_card, "Up next").pack(anchor="w", padx=18, pady=(14, 6))
@@ -126,6 +184,16 @@ class DashboardPage(BasePage):
             empty_state(self.next_card, "tasks", "Nothing queued", "Add a task and it shows up here, most urgent first.",
                         ("Add a task", self.app.new_task)).pack()
             return
+        if recommended:
+            box = ctk.CTkFrame(self.next_card, fg_color=theme.tint("tomato", 0.12, "surface"), corner_radius=12)
+            box.pack(fill="x", padx=14, pady=(0, 8))
+            text = ctk.CTkFrame(box, fg_color="transparent")
+            text.pack(side="left", padx=14, pady=10)
+            label(text, "Suggested next", 10, "bold", tone="tomato", anchor="w").pack(anchor="w")
+            label(text, recommended["title"], 14, "bold", anchor="w").pack(anchor="w")
+            label(text, recommended["reason"], 11, tone="muted", anchor="w").pack(anchor="w")
+            Button(box, "Focus on this", lambda i=recommended["id"], t=recommended["title"]: self._focus(i, t),
+                   kind="primary", icon_name="play", width=150, height=34).pack(side="right", padx=14)
         for task_id, title, category, priority, due, _, pomodoros in tasks:
             row = ctk.CTkFrame(self.next_card, fg_color=theme.pair("surface2"), corner_radius=12)
             row.pack(fill="x", padx=14, pady=4)
