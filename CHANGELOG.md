@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.1.0
+
+Reliability, data safety and a more useful task and statistics experience. Existing 1.x and 2.0 databases are upgraded in place; a copy is saved to the `backups` folder first.
+
+### Added
+- **Backup and recovery:** manual backup, validated restore (integrity check, schema check, refuses newer-version files, saves a safety copy first, swaps in atomically), JSON export / additive import, automatic rolling daily backup, backup before reset and before schema upgrades.
+- **Timer presets** (Classic, Short sprints, Deep work, Ultradian + custom) and a **weekly goal**.
+- **Tasks:** notes, checklist items, repeating tasks (daily / weekdays / weekly / monthly), sort options, an *Overdue* filter, search across notes and checklist items, and a *suggested next task* with its reason.
+- **Statistics and dashboard:** period comparison, weekly goal, recent activity, focus time by category, 8-week trend, insights that list the numbers behind each tip, patterns (best hour / weekday) only after enough data, and a Markdown summary export.
+- **History:** date-range filter, filtered CSV export. **Calendar:** complete / reopen tasks from the day panel.
+- **Settings:** sound choice, notification kinds (focus end / break end), optional encouraging messages, motion level (Full / Reduced / Off), automatic-backup switch.
+- Schema versioning (`PRAGMA user_version`), foreign keys enabled, new indexes.
+
+### Changed
+- Sessions are recorded with the time they actually ended, even if the window was unresponsive, and the session and its task credit are written in one transaction. A failed save is kept and retried instead of lost.
+- A running phase keeps its length when durations are changed in Settings (previously the ring and countdown could disagree); new lengths apply from the next phase.
+- Reset, skip, switching phase and closing the window ask first when a focus session in progress would be discarded.
+- The tick loop can no longer be stopped by a single error, and is cancelled when the page is destroyed.
+- Session CSV now includes task and category; task CSV includes notes, repeat rule and checklist progress. Cells beginning with `=`, `+`, `-` or `@` are prefixed so spreadsheets do not run them as formulas. Exports are written to a temporary file first, so a failure leaves no partial file.
+- Reset data now makes a backup first and is cancelled if the backup fails.
+- History is ordered by completion time. Search also matches task title and category.
+- An unreadable or too-new database now shows a message instead of a traceback.
+
+### Fixed
+- **Calendar crashed** when stepping back from January (month arithmetic only handled landing on month 0 or 13). This was the one failing test in the previous "62 passing".
+- The "Focus time by category" donut would have been labelled in tasks instead of minutes (caught in a real screenshot, with a regression test).
+- The cursor ring could flicker while another window covered the pointer, because the covered state was forgotten between polls. A cursor-overlay test depended on the fake clock's starting value, which this exposed.
+- A test that read settings without a temporary database could migrate or modify the project's real `focusflow.db`; the tests are now isolated process-wide.
+
+### Housekeeping
+- Added a `.gitignore` (Python caches, `database/backups/`, local databases). Removed the empty, unused `ui/timer_page.py`.
+- Not touched, but worth a look: the repository still tracks `database/focusflow.db` (a real database with one session and `long_break_every = 30`) and a stray `package-lock.json`. Consider `git rm --cached database/focusflow.db`.
+
 ## 2.0.0
 
 A ground-up refresh of the interface and a rewrite of the core, with the same data and the same idea.

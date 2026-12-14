@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "FocusFlow"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 APP_AUTHOR = "Rheil Evans T. Lunio"
 APP_TAGLINE = "Focus deeper. Finish more."
 REPO_URL = "https://github.com/rheillunio2-byte/PomodoroPA"
@@ -38,6 +38,16 @@ DATA_DIR = _data_dir()
 # FOCUSFLOW_DB lets tests (and power users) point the app at another file.
 DB_PATH = Path(os.environ.get("FOCUSFLOW_DB", DATA_DIR / "focusflow.db"))
 
+
+
+def backup_dir() -> Path:
+    """Folder for database backups.  Evaluated on every call so tests (and the
+    ``FOCUSFLOW_DB`` override) get a backup folder next to *their* database."""
+    override = os.environ.get("FOCUSFLOW_BACKUPS")
+    return Path(override) if override else DB_PATH.parent / "backups"
+
+
 # Task vocabularies shared by the UI and the services.
 CATEGORIES = ["Study", "Work", "Personal", "Health"]
 PRIORITIES = ["Low", "Medium", "High", "Urgent"]
+RECURRENCES = ["None", "Daily", "Weekdays", "Weekly", "Monthly"]
